@@ -1,3 +1,475 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>شوارع صنعاء 3D - النسخة الكاملة</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #161d26; font-family: system-ui, -apple-system, sans-serif; color: #fff; touch-action: none; }
+    #game { width: 100%; height: 100%; display: block; }
+
+    .top-hud {
+      position: fixed; top: 10px; left: 10px; right: 10px;
+      display: flex; justify-content: space-between; align-items: flex-start;
+      pointer-events: none; z-index: 20; gap: 8px;
+    }
+    .panel {
+      background: rgba(10, 14, 20, 0.8); border: 1px solid rgba(255,255,255,0.2);
+      backdrop-filter: blur(8px); padding: 6px 12px; border-radius: 12px;
+      font-size: 12px; display: flex; flex-direction: column; gap: 4px;
+    }
+    .hp-bar { width: 110px; height: 8px; background: rgba(255,255,255,0.18); border-radius: 99px; overflow: hidden; }
+    .hp-fill { width: 100%; height: 100%; background: linear-gradient(90deg, #00e676, #00c853); transition: width 0.2s; }
+    .radio-box {
+      pointer-events: auto; cursor: pointer;
+      background: rgba(10, 14, 20, 0.82); border: 1px solid rgba(255,204,0,0.45);
+      padding: 6px 10px; border-radius: 12px; font-size: 11.5px; display: flex; align-items: center; gap: 6px;
+    }
+    .radio-dot { width: 8px; height: 8px; border-radius: 50%; background: #ffcc00; box-shadow: 0 0 8px #ffcc00; }
+
+    #prompt {
+      position: fixed; top: 82px; left: 50%; transform: translateX(-50%);
+      background: rgba(0, 150, 90, 0.9); border: 1px solid rgba(255,255,255,0.4);
+      padding: 6px 16px; border-radius: 999px; font-size: 12.5px; font-weight: 700;
+      display: none; z-index: 25;
+    }
+
+    .controls-left {
+      position: fixed; bottom: 18px; left: 16px;
+      display: flex; gap: 10px; z-index: 20;
+    }
+    .controls-right {
+      position: fixed; bottom: 18px; right: 16px;
+      display: flex; gap: 8px; align-items: flex-end; z-index: 20; flex-wrap: wrap; justify-content: flex-end; max-width: 56vw;
+    }
+    .ctrl-btn {
+      width: 60px; height: 60px; border-radius: 16px;
+      background: rgba(15, 20, 28, 0.74);
+      border: 2px solid rgba(255, 255, 255, 0.28);
+      backdrop-filter: blur(8px);
+      color: #fff; font-size: 20px; font-weight: 700;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      cursor: pointer; transition: 0.1s;
+    }
+    .ctrl-btn span { font-size: 10px; margin-top: 2px; font-weight: 600; }
+    .ctrl-btn:active, .ctrl-btn.pressed {
+      background: rgba(255, 204, 0, 0.35); border-color: #ffcc00; transform: scale(0.93);
+    }
+    .pedal-gas { height: 78px; width: 58px; font-size: 12px; border-color: rgba(0, 255, 136, 0.55); }
+    .pedal-brake { height: 60px; width: 56px; font-size: 12px; border-color: rgba(255, 75, 75, 0.55); }
+    .btn-fight { border-color: rgba(255, 90, 90, 0.75); background: rgba(120, 20, 20, 0.65); }
+    .btn-enter { border-color: rgba(0, 200, 255, 0.75); background: rgba(15, 65, 95, 0.68); }
+  </style>
+</head>
+<body>
+  <div class="top-hud">
+    <div class="panel">
+      <div>📍 <span id="locationText">شارع حدة • صنعاء</span></div>
+      <div class="hp-bar"><div class="hp-fill" id="hpFill"></div></div>
+      <div>الصحة: <span id="hpText">100</span> | الإصابات: <span id="koText">0</span> | <span id="speedVal">0</span> كم/س</div>
+    </div>
+    <div class="radio-box" id="radioBtn">
+      <div class="radio-dot"></div>
+      <span id="radioText">الراديو: صامت</span>
+    </div>
+  </div>
+
+  <div id="prompt">اضغط "دخول" لفتح المحل</div>
+
+  <div class="controls-left">
+    <button class="ctrl-btn" id="btnRight">◀</button>
+    <button class="ctrl-btn" id="btnLeft">▶</button>
+  </div>
+
+  <div class="controls-right">
+    <button class="ctrl-btn btn-enter" id="btnAction">🚪<span>نزول</span></button>
+    <button class="ctrl-btn btn-fight" id="btnFight">👊<span>قتال</span></button>
+    <button class="ctrl-btn pedal-brake" id="btnBrake">رجوع</button>
+    <button class="ctrl-btn pedal-gas" id="btnGas">تقدم</button>
+  </div>
+
+  <canvas id="game"></canvas>
+
+  <script src="https://unpkg.com/three@0.160.0/build/three.min.js"></script>
+  <script>
+    const canvas = document.getElementById('game');
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xcfdce8);
+    scene.fog = new THREE.FogExp2(0xd9cfc0, 0.0085);
+
+    const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.1, 450);
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    scene.add(new THREE.HemisphereLight(0xfff4e0, 0x6b5c4d, 0.95));
+    const sun = new THREE.DirectionalLight(0xfff1d6, 1.3);
+    sun.position.set(50, 80, 35);
+    scene.add(sun);
+
+    // لوحات عربية
+    function createSignTexture(text, bg = '#165a37', color = '#ffffff', sub = '') {
+      const c = document.createElement('canvas');
+      c.width = 512; c.height = 160;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = bg; ctx.fillRect(0, 0, c.width, c.height);
+      ctx.strokeStyle = '#d4af37'; ctx.lineWidth = 8; ctx.strokeRect(8, 8, c.width - 16, c.height - 16);
+      ctx.fillStyle = color; ctx.font = 'bold 52px sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, c.width / 2, sub ? 66 : 82);
+      if (sub) { ctx.font = 'bold 28px sans-serif'; ctx.fillStyle = '#ffe082'; ctx.fillText(sub, c.width / 2, 120); }
+      return new THREE.CanvasTexture(c);
+    }
+
+    // نوافذ وقمريات صنعاء
+    function createSanaaWindowTexture() {
+      const c = document.createElement('canvas');
+      c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#b99c7a'; ctx.fillRect(0, 0, 256, 256);
+      ctx.fillStyle = '#efe8dc'; ctx.beginPath(); ctx.arc(128, 98, 76, Math.PI, 0); ctx.fill();
+      ctx.fillStyle = '#254356'; ctx.beginPath(); ctx.arc(128, 98, 56, Math.PI, 0); ctx.fill();
+      ctx.fillRect(72, 98, 112, 122);
+      ctx.strokeStyle = '#f5efe6'; ctx.lineWidth = 8; ctx.strokeRect(72, 98, 112, 122);
+      ctx.beginPath(); ctx.moveTo(128, 98); ctx.lineTo(128, 220); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(72, 158); ctx.lineTo(184, 158); ctx.stroke();
+      return new THREE.CanvasTexture(c);
+    }
+    const windowTex = createSanaaWindowTexture();
+
+    // ==================== دالة إنشاء شخصية يمنية مفصلة مع أطراف متحركة ====================
+    function createDetailedCharacter(options = {}) {
+      const {
+        shirtColor = 0xf5f5f5,
+        mawazColor = 0x1d4e68,
+        shawlColor = 0x8b1e24,
+        skinColor  = 0xcf956c,
+        hasJambiya = true
+      } = options;
+
+      const group = new THREE.Group();
+      const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.75 });
+      const shirtMat = new THREE.MeshStandardMaterial({ color: shirtColor, roughness: 0.8 });
+      const mawazMat = new THREE.MeshStandardMaterial({ color: mawazColor, roughness: 0.85 });
+      const shawlMat = new THREE.MeshStandardMaterial({ color: shawlColor, roughness: 0.9 });
+
+      const shadow = new THREE.Mesh(
+        new THREE.CircleGeometry(0.45, 16),
+        new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.35 })
+      );
+      shadow.rotation.x = -Math.PI / 2;
+      shadow.position.y = 0.04;
+      group.add(shadow);
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.3), shirtMat);
+      torso.position.y = 1.2;
+      group.add(torso);
+
+      const mawaz = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.32, 0.68, 12), mawazMat);
+      mawaz.position.y = 0.56;
+      group.add(mawaz);
+
+      if (hasJambiya) {
+        const belt = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.295, 0.295, 0.14, 12),
+          new THREE.MeshStandardMaterial({ color: 0x4e342e })
+        );
+        belt.position.y = 0.9;
+        group.add(belt);
+
+        const jambiya = new THREE.Mesh(
+          new THREE.BoxGeometry(0.08, 0.22, 0.12),
+          new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.75, roughness: 0.25 })
+        );
+        jambiya.position.set(0, 0.92, -0.18);
+        jambiya.rotation.z = 0.3;
+        group.add(jambiya);
+      }
+
+      const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.1, 0.14, 10), skinMat);
+      neck.position.y = 1.6;
+      group.add(neck);
+
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.21, 14, 14), skinMat);
+      head.position.y = 1.78;
+      group.add(head);
+
+      const turban = new THREE.Mesh(new THREE.TorusGeometry(0.18, 0.08, 10, 18), shawlMat);
+      turban.position.y = 1.91;
+      turban.rotation.x = Math.PI / 2;
+      group.add(turban);
+
+      const armGeo = new THREE.BoxGeometry(0.14, 0.58, 0.14);
+      const leftArmPivot = new THREE.Group();
+      leftArmPivot.position.set(-0.36, 1.48, 0);
+      const leftArm = new THREE.Mesh(armGeo, shirtMat);
+      leftArm.position.y = -0.25;
+      leftArmPivot.add(leftArm);
+      group.add(leftArmPivot);
+
+      const rightArmPivot = new THREE.Group();
+      rightArmPivot.position.set(0.36, 1.48, 0);
+      const rightArm = new THREE.Mesh(armGeo, shirtMat);
+      rightArm.position.y = -0.25;
+      rightArmPivot.add(rightArm);
+      group.add(rightArmPivot);
+
+      const legGeo = new THREE.BoxGeometry(0.17, 0.34, 0.18);
+      const shoeMat = new THREE.MeshStandardMaterial({ color: 0x222222 });
+
+      const leftLegPivot = new THREE.Group();
+      leftLegPivot.position.set(-0.14, 0.32, 0);
+      const leftLeg = new THREE.Mesh(legGeo, shoeMat);
+      leftLeg.position.y = -0.15;
+      leftLegPivot.add(leftLeg);
+      group.add(leftLegPivot);
+
+      const rightLegPivot = new THREE.Group();
+      rightLegPivot.position.set(0.14, 0.32, 0);
+      const rightLeg = new THREE.Mesh(legGeo, shoeMat);
+      rightLeg.position.y = -0.15;
+      rightLegPivot.add(rightLeg);
+      group.add(rightLegPivot);
+
+      group.userData = { leftArmPivot, rightArmPivot, leftLegPivot, rightLegPivot, punchTimer: 0 };
+      return group;
+    }
+
+    function animateCharacter(char, time, isMoving) {
+      const d = char.userData;
+      const swing = isMoving ? Math.sin(time * 9) * 0.55 : 0;
+      if (d.punchTimer > 0) {
+        d.rightArmPivot.rotation.x = -1.35;
+        d.punchTimer--;
+      } else {
+        d.rightArmPivot.rotation.x = -swing;
+      }
+      d.leftArmPivot.rotation.x = swing;
+      d.leftLegPivot.rotation.x = -swing * 0.6;
+      d.rightLegPivot.rotation.x = swing * 0.6;
+    }
+
+    // ==================== العالم الخارجي (الشارع) ====================
+    const worldGroup = new THREE.Group();
+    scene.add(worldGroup);
+
+    const ground = new THREE.Mesh(
+      new THREE.PlaneGeometry(500, 500),
+      new THREE.MeshStandardMaterial({ color: 0xb7a895, roughness: 1 })
+    );
+    ground.rotation.x = -Math.PI / 2;
+    worldGroup.add(ground);
+
+    const roadLen = 360, roadWidth = 18;
+    const road = new THREE.Mesh(
+      new THREE.PlaneGeometry(roadWidth, roadLen),
+      new THREE.MeshStandardMaterial({ color: 0x333538, roughness: 0.9 })
+    );
+    road.rotation.x = -Math.PI / 2;
+    road.position.y = 0.03;
+    worldGroup.add(road);
+
+    const lineMat = new THREE.MeshBasicMaterial({ color: 0xf4f4f4 });
+    for (let z = -roadLen / 2; z < roadLen / 2; z += 10) {
+      const dash = new THREE.Mesh(new THREE.PlaneGeometry(0.35, 4.5), lineMat);
+      dash.rotation.x = -Math.PI / 2;
+      dash.position.set(0, 0.05, z);
+      worldGroup.add(dash);
+    }
+
+    for (const side of [-1, 1]) {
+      const sidewalk = new THREE.Mesh(
+        new THREE.BoxGeometry(5.5, 0.35, roadLen),
+        new THREE.MeshStandardMaterial({ color: 0x9c9286 })
+      );
+      sidewalk.position.set(side * (roadWidth / 2 + 2.75), 0.17, 0);
+      worldGroup.add(sidewalk);
+    }
+
+    const shopsData = [
+      { name: 'مطابع الأمير', sub: 'للطباعة والنشر', bg: '#163c5e' },
+      { name: 'بقالة الأمانة', sub: 'مواد غذائية', bg: '#1e5b3a' },
+      { name: 'ملبوسات حدة', sub: 'أزياء شبابية', bg: '#6e2323' },
+      { name: 'بهارات صنعاء', sub: 'جودة عالية', bg: '#6a4a1a' },
+      { name: 'مقهى العاصمة', sub: 'قهوة يمنية', bg: '#3e2723' },
+      { name: 'مفروشات حجر', sub: 'أثاث راقي', bg: '#263238' }
+    ];
+    const doors = [];
+    const wallColors = [0xc9ae8f, 0xb89672, 0xd8c3a5, 0xa88668, 0xbfa382];
+
+    function buildSanaaBuilding(x, z, side, idx) {
+      const w = 9 + Math.random() * 4;
+      const d = 11 + Math.random() * 3.5;
+      const h = 12 + Math.random() * 14;
+      const wallCol = wallColors[idx % wallColors.length];
+      const g = new THREE.Group();
+
+      const body = new THREE.Mesh(
+        new THREE.BoxGeometry(w, h, d),
+        new THREE.MeshStandardMaterial({ color: wallCol, roughness: 0.85 })
+      );
+      body.position.y = h / 2;
+      g.add(body);
+
+      const trim = new THREE.Mesh(
+        new THREE.BoxGeometry(w + 0.35, 0.9, d + 0.35),
+        new THREE.MeshStandardMaterial({ color: 0xf4eee2 })
+      );
+      trim.position.y = h - 1.1;
+      g.add(trim);
+
+      const winMat = new THREE.MeshStandardMaterial({ map: windowTex, metalness: 0.35, roughness: 0.25 });
+      for (let y = 5.5; y < h - 2.5; y += 3.8) {
+        const win = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 2.8), winMat);
+        win.position.set(side * -(w / 2 + 0.06), y, 0);
+        win.rotation.y = side === 1 ? -Math.PI / 2 : Math.PI / 2;
+        g.add(win);
+      }
+
+      const sh = shopsData[idx % shopsData.length];
+      const sign = new THREE.Mesh(
+        new THREE.PlaneGeometry(d * 0.72, 2.1),
+        new THREE.MeshBasicMaterial({ map: createSignTexture(sh.name, sh.bg, '#ffffff', sh.sub) })
+      );
+      sign.position.set(side * -(w / 2 + 0.08), 3.3, 0);
+      sign.rotation.y = side === 1 ? -Math.PI / 2 : Math.PI / 2;
+      g.add(sign);
+
+      const door = new THREE.Mesh(
+        new THREE.PlaneGeometry(d * 0.34, 2.3),
+        new THREE.MeshStandardMaterial({ color: 0x1b242c, metalness: 0.6, roughness: 0.2 })
+      );
+      door.position.set(side * -(w / 2 + 0.07), 1.18, 0);
+      door.rotation.y = side === 1 ? -Math.PI / 2 : Math.PI / 2;
+      g.add(door);
+
+      g.position.set(x, 0, z);
+      worldGroup.add(g);
+
+      doors.push({ name: sh.name, x: x + side * -(w / 2 + 1.2), z });
+    }
+
+    let sIdx = 0;
+    for (let z = -140; z <= 140; z += 18) {
+      buildSanaaBuilding(-19, z, -1, sIdx++);
+      buildSanaaBuilding(19, z, 1, sIdx++);
+    }
+
+    function addStreetGantry(z, title, sub) {
+      const poleMat = new THREE.MeshStandardMaterial({ color: 0x555b61, metalness: 0.6 });
+      const lp = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.26, 9), poleMat);
+      lp.position.set(-10.5, 4.5, z);
+      worldGroup.add(lp);
+      const rp = lp.clone(); rp.position.x = 10.5; worldGroup.add(rp);
+      const bar = new THREE.Mesh(new THREE.BoxGeometry(22, 0.4, 0.4), poleMat);
+      bar.position.set(0, 8.8, z); worldGroup.add(bar);
+      const board = new THREE.Mesh(
+        new THREE.BoxGeometry(8.2, 2.2, 0.25),
+        new THREE.MeshBasicMaterial({ map: createSignTexture(title, '#0c6b3d', '#ffffff', sub) })
+      );
+      board.position.set(0, 8.8, z + 0.15); worldGroup.add(board);
+    }
+    addStreetGantry(-35, 'سوق حجر • شارع حدة', 'وسط العاصمة صنعاء');
+    addStreetGantry(45, 'جولة الرويشان', 'الطريق الرئيسي');
+
+    const mtnMat = new THREE.MeshStandardMaterial({ color: 0x9b8976, roughness: 1 });
+    for (let i = 0; i < 6; i++) {
+      const mtn = new THREE.Mesh(new THREE.ConeGeometry(45 + i * 8, 55 + i * 6, 6), mtnMat);
+      mtn.position.set(-110 + i * 48, 22, -210);
+      worldGroup.add(mtn);
+    }
+
+    // ==================== الغرفة الداخلية للمباني ====================
+    const interiorGroup = new THREE.Group();
+    interiorGroup.visible = false;
+    scene.add(interiorGroup);
+
+    const floorIn = new THREE.Mesh(
+      new THREE.PlaneGeometry(18, 18),
+      new THREE.MeshStandardMaterial({ color: 0xd8cfc2, roughness: 0.6 })
+    );
+    floorIn.rotation.x = -Math.PI / 2;
+    interiorGroup.add(floorIn);
+
+    const wallMatIn = new THREE.MeshStandardMaterial({ color: 0xeae1d3, side: THREE.BackSide });
+    const roomBox = new THREE.Mesh(new THREE.BoxGeometry(18, 6, 18), wallMatIn);
+    roomBox.position.y = 3;
+    interiorGroup.add(roomBox);
+
+    const counter = new THREE.Mesh(
+      new THREE.BoxGeometry(6, 1.1, 1.4),
+      new THREE.MeshStandardMaterial({ color: 0x5d4037 })
+    );
+    counter.position.set(0, 0.55, -5.5);
+    interiorGroup.add(counter);
+
+    const shelf = new THREE.Mesh(
+      new THREE.BoxGeometry(1.2, 3.2, 5.5),
+      new THREE.MeshStandardMaterial({ color: 0x455a64 })
+    );
+    shelf.position.set(-7.8, 1.6, -2);
+    interiorGroup.add(shelf);
+
+    const exitSign = new THREE.Mesh(
+      new THREE.PlaneGeometry(3.2, 1.2),
+      new THREE.MeshBasicMaterial({ map: createSignTexture('خروج للشارع', '#0c6b3d', '#ffffff') })
+    );
+    exitSign.position.set(0, 3.6, 8.85);
+    exitSign.rotation.y = Math.PI;
+    interiorGroup.add(exitSign);
+
+    // ==================== السيارة ====================
+    const car = new THREE.Group();
+    const bodyWhite = new THREE.MeshStandardMaterial({ color: 0xf4f1ea, metalness: 0.25, roughness: 0.35 });
+    const glassMat = new THREE.MeshStandardMaterial({ color: 0x1a2634, metalness: 0.85, roughness: 0.1 });
+    const chassis = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.75, 4.8), bodyWhite);
+    chassis.position.y = 0.75; car.add(chassis);
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.95, 0.85, 1.8), bodyWhite);
+    cabin.position.set(0, 1.5, -0.2); car.add(cabin);
+    const wind = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.65, 1.86), glassMat);
+    wind.position.set(0, 1.52, -0.2); car.add(wind);
+    const wGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.34, 16);
+    const wMat = new THREE.MeshStandardMaterial({ color: 0x1c1c1c });
+    for (const [wx, wy, wz] of [[-1.08,0.42,-1.45],[1.08,0.42,-1.45],[-1.08,0.42,1.45],[1.08,0.42,1.45]]) {
+      const wh = new THREE.Mesh(wGeo, wMat); wh.rotation.z = Math.PI / 2; wh.position.set(wx, wy, wz); car.add(wh);
+    }
+    car.position.set(2.5, 0, 18);
+    worldGroup.add(car);
+
+    // ==================== اللاعب والـ NPCs ====================
+    const player = createDetailedCharacter({
+      shirtColor: 0xffffff,
+      mawazColor: 0x1e5b3a,
+      shawlColor: 0x9b1c1c,
+      hasJambiya: true
+    });
+    player.visible = false;
+    scene.add(player);
+
+    const npcPalettes = [
+      { shirtColor: 0xe8e2d5, mawazColor: 0x264653, shawlColor: 0x5d4037 },
+      { shirtColor: 0xd9e4ec, mawazColor: 0x6a1b1a, shawlColor: 0x1f2933 },
+      { shirtColor: 0xf4eee0, mawazColor: 0x3b4d3e, shawlColor: 0x8d6e63 }
+    ];
+    const npcs = [];
+    function spawnNPC(x, z) {
+      const pal = npcPalettes[Math.floor(Math.random() * npcPalettes.length)];
+      const g = createDetailedCharacter({ ...pal, hasJambiya: Math.random() > 0.4 });
+      g.position.set(x, 0, z);
+      worldGroup.add(g);
+      npcs.push({ mesh: g, hp: 3, dir: Math.random() > 0.5 ? 1 : -1, cooldown: 0 });
+    }
+    spawnNPC(-10.5, 8);
+    spawnNPC(10.5, -6);
+    spawnNPC(-10.5, -24);
+    spawnNPC(10.5, 22);
+
     // ==================== نظام صوت الراديو (Web Audio API) ====================
     const stations = [
       { name: 'راديو صنعاء 99.9', scale: [220, 246.9, 277.2, 293.7, 329.6, 370, 440], tempo: 240, type: 'triangle' },
@@ -5,8 +477,7 @@
       { name: 'صوت اليمن 104.2', scale: [196, 220, 233.1, 261.6, 293.7, 311.1, 392], tempo: 280, type: 'square' },
       { name: 'الراديو: صامت',   scale: null }
     ];
-
-    let stIdx = 3; // يبدأ صامتاً حتى تضغط عليه (لأن متصفحات الجوال تمنع التشغيل التلقائي للصوت)
+    let stIdx = 3;
     let radioCtx = null;
     let radioTimer = null;
 
@@ -29,29 +500,24 @@
     function startRadioStation(st) {
       if (radioTimer) clearInterval(radioTimer);
       if (!st.scale) return;
-
       let step = 0;
       const pattern = [0, 2, 4, 3, 2, 1, 2, 5, 4, 3, 2, 0];
       radioTimer = setInterval(() => {
         if (!radioCtx || radioCtx.state !== 'running') return;
         const now = radioCtx.currentTime;
         const freq = st.scale[pattern[step % pattern.length]];
-
         const osc = radioCtx.createOscillator();
         const gain = radioCtx.createGain();
         osc.type = st.type;
         osc.frequency.setValueAtTime(freq, now);
-
         gain.gain.setValueAtTime(0.001, now);
         gain.gain.linearRampToValueAtTime(st.type === 'square' ? 0.045 : 0.09, now + 0.02);
         gain.gain.exponentialRampToValueAtTime(0.001, now + st.tempo / 1000);
-
         osc.connect(gain);
         gain.connect(radioCtx.destination);
         osc.start(now);
         osc.stop(now + st.tempo / 1000 + 0.02);
 
-        // إيقاع دف خفيف كل ضربتين
         if (step % 2 === 0) {
           const drum = radioCtx.createOscillator();
           const dGain = radioCtx.createGain();
@@ -72,11 +538,191 @@
     document.getElementById('radioBtn').addEventListener('click', () => {
       if (!radioCtx) radioCtx = new (window.AudioContext || window.webkitAudioContext)();
       if (radioCtx.state === 'suspended') radioCtx.resume();
-
       stIdx = (stIdx + 1) % stations.length;
       const st = stations[stIdx];
       document.getElementById('radioText').textContent = st.name;
-
       playStaticBurst();
       startRadioStation(st);
     });
+
+    // ==================== حالة اللعبة والتحكم ====================
+    let inCar = true, insideShop = false, currentShopName = '';
+    let hp = 100, ko = 0, speed = 0, angle = 0;
+    let savedPos = new THREE.Vector3();
+
+    const keys = { left: false, right: false, gas: false, brake: false };
+    function bindBtn(id, key) {
+      const el = document.getElementById(id);
+      const on = (e) => { e.preventDefault(); keys[key] = true; el.classList.add('pressed'); };
+      const off = (e) => { e.preventDefault(); keys[key] = false; el.classList.remove('pressed'); };
+      el.addEventListener('touchstart', on, { passive: false });
+      el.addEventListener('touchend', off, { passive: false });
+      el.addEventListener('mousedown', on);
+      el.addEventListener('mouseup', off);
+      el.addEventListener('mouseleave', off);
+    }
+    bindBtn('btnLeft', 'left');
+    bindBtn('btnRight', 'right');
+    bindBtn('btnGas', 'gas');
+    bindBtn('btnBrake', 'brake');
+
+    const promptEl = document.getElementById('prompt');
+    const actionBtn = document.getElementById('btnAction');
+    const locationText = document.getElementById('locationText');
+    const hpFill = document.getElementById('hpFill');
+    const hpText = document.getElementById('hpText');
+    const koText = document.getElementById('koText');
+    const speedVal = document.getElementById('speedVal');
+
+    let nearDoor = null;
+    actionBtn.addEventListener('click', () => {
+      if (insideShop) {
+        insideShop = false;
+        interiorGroup.visible = false;
+        worldGroup.visible = true;
+        player.position.copy(savedPos);
+        locationText.textContent = 'شارع حدة • صنعاء';
+        actionBtn.innerHTML = '🚪<span>سيارة</span>';
+        return;
+      }
+      if (!inCar && nearDoor) {
+        savedPos.copy(player.position);
+        insideShop = true;
+        currentShopName = nearDoor.name;
+        worldGroup.visible = false;
+        interiorGroup.visible = true;
+        player.position.set(0, 0, 5.5);
+        angle = 0;
+        locationText.textContent = 'داخل: ' + currentShopName;
+        actionBtn.innerHTML = '🚪<span>خروج</span>';
+        return;
+      }
+      if (inCar) {
+        inCar = false;
+        speed = 0;
+        player.visible = true;
+        player.position.set(car.position.x - 2.2, 0, car.position.z);
+        actionBtn.innerHTML = '🚗<span>ركوب</span>';
+      } else if (player.position.distanceTo(car.position) < 4.5) {
+        inCar = true;
+        player.visible = false;
+        actionBtn.innerHTML = '🚪<span>نزول</span>';
+      }
+    });
+
+    document.getElementById('btnFight').addEventListener('click', () => {
+      if (inCar || insideShop) return;
+      player.userData.punchTimer = 12;
+      for (let i = npcs.length - 1; i >= 0; i--) {
+        const n = npcs[i];
+        if (player.position.distanceTo(n.mesh.position) < 2.8) {
+          n.hp -= 1;
+          n.mesh.position.z += (n.mesh.position.z > player.position.z ? 0.6 : -0.6);
+          if (n.hp <= 0) {
+            worldGroup.remove(n.mesh);
+            npcs.splice(i, 1);
+            ko++;
+            koText.textContent = ko;
+            spawnNPC(Math.random() > 0.5 ? 10.5 : -10.5, player.position.z - 45);
+          }
+          break;
+        }
+      }
+    });
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const t = performance.now() / 1000;
+
+      if (inCar && !insideShop) {
+        if (keys.gas) speed = Math.min(speed + 0.018, 0.65);
+        else if (keys.brake) speed = Math.max(speed - 0.025, -0.22);
+        else speed *= 0.975;
+
+        if (Math.abs(speed) > 0.01) {
+          const dir = speed >= 0 ? 1 : -1;
+          if (keys.left) angle += 0.032 * dir;
+          if (keys.right) angle -= 0.032 * dir;
+        }
+
+        car.rotation.y = angle;
+        car.position.x = Math.max(-7.8, Math.min(7.8, car.position.x - Math.sin(angle) * speed));
+        car.position.z = Math.max(-140, Math.min(140, car.position.z - Math.cos(angle) * speed));
+        speedVal.textContent = Math.round(Math.abs(speed) * 145);
+
+        const camOff = new THREE.Vector3(Math.sin(angle) * 10.5, 4.4, Math.cos(angle) * 10.5);
+        camera.position.lerp(car.position.clone().add(camOff), 0.12);
+        camera.lookAt(car.position.x, car.position.y + 1.3, car.position.z);
+        promptEl.style.display = 'none';
+      } else {
+        speedVal.textContent = 0;
+        const moveSpd = 0.16;
+        if (keys.left) angle += 0.05;
+        if (keys.right) angle -= 0.05;
+        if (keys.gas) {
+          player.position.x -= Math.sin(angle) * moveSpd;
+          player.position.z -= Math.cos(angle) * moveSpd;
+        }
+        if (keys.brake) {
+          player.position.x += Math.sin(angle) * moveSpd;
+          player.position.z += Math.cos(angle) * moveSpd;
+        }
+        player.rotation.y = angle;
+        animateCharacter(player, t, keys.gas || keys.brake);
+
+        if (insideShop) {
+          player.position.x = Math.max(-7, Math.min(7, player.position.x));
+          player.position.z = Math.max(-4.2, Math.min(7.6, player.position.z));
+          promptEl.style.display = 'block';
+          promptEl.textContent = 'اضغط "خروج" للعودة إلى شارع حدة';
+        } else {
+          player.position.x = Math.max(-13, Math.min(13, player.position.x));
+          player.position.z = Math.max(-140, Math.min(140, player.position.z));
+
+          nearDoor = null;
+          for (const d of doors) {
+            if (Math.hypot(player.position.x - d.x, player.position.z - d.z) < 3.4) {
+              nearDoor = d;
+              break;
+            }
+          }
+          if (nearDoor) {
+            promptEl.style.display = 'block';
+            promptEl.textContent = `قريب من ${nearDoor.name} • اضغط زر الدخول`;
+            actionBtn.innerHTML = '🚪<span>دخول</span>';
+          } else {
+            promptEl.style.display = 'none';
+            actionBtn.innerHTML = player.position.distanceTo(car.position) < 4.5 ? '🚗<span>ركوب</span>' : '🚶<span>مشي</span>';
+          }
+        }
+
+        const camOff = new THREE.Vector3(Math.sin(angle) * 5.2, 2.8, Math.cos(angle) * 5.2);
+        camera.position.lerp(player.position.clone().add(camOff), 0.14);
+        camera.lookAt(player.position.x, player.position.y + 1.3, player.position.z);
+      }
+
+      if (!insideShop) {
+        for (const n of npcs) {
+          n.mesh.position.z += 0.03 * n.dir;
+          n.mesh.rotation.y = n.dir > 0 ? Math.PI : 0;
+          animateCharacter(n.mesh, t, true);
+          if (n.mesh.position.z > 60 || n.mesh.position.z < -60) n.dir *= -1;
+          if (!inCar && player.position.distanceTo(n.mesh.position) < 1.9) {
+            if (n.cooldown <= 0) {
+              hp = Math.max(0, hp - 5);
+              hpText.textContent = hp;
+              hpFill.style.width = hp + '%';
+              n.cooldown = 60;
+            }
+          }
+          if (n.cooldown > 0) n.cooldown--;
+        }
+      }
+
+      renderer.render(scene, camera);
+    }
+
+    animate();
+  </script>
+</body>
+</html>
